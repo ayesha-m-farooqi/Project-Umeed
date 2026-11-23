@@ -126,9 +126,9 @@ project-umeed/
 
 | Name | Role |
 |---|---|
-| 1 | Backend (database, APIs, alerts, deployment) |
-| _Member 2_ | AI and voice (assistant, image description, text-to-speech, sound detection) |
-| _Member 3_ | Frontend and education (voice-first UI, learning centre, demo) |
+| Ayesha F. | Backend (database, APIs, alerts, deployment) |
+| A. A | AI and voice (assistant, image description, text-to-speech, sound detection) |
+| A. M| Frontend and education (voice-first UI, learning centre, demo) |
 
 ## Roadmap
 
