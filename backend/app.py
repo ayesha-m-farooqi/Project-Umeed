@@ -1,7 +1,7 @@
 from flask import Flask, jsonify
 from flask_cors import CORS
 from config import Config
-from routes.health import Health_bp
+from routes.health import health_bp
 
 def create_app():
     app = Flask(__name__)
@@ -9,7 +9,7 @@ def create_app():
     CORS(app)
 
     # Register blueprints
-    app.register_blueprint(Health_bp, url_prefix="/api/v1")
+    app.register_blueprint(health_bp, url_prefix="/api/v1")
 
     @app.errorhandler(404)
     def not_found(error):
