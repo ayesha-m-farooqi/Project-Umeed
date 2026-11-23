@@ -8,3 +8,6 @@ assistant_logs(id, user_id, mode, input, output, created_at)
 courses(id, title, category, language, is_free)
 lessons(id, course_id, title, content, audio_url, order_no)
 progress(user_id, lesson_id, completed_at)
+
+
+

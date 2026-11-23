@@ -126,7 +126,7 @@ project-umeed/
 
 | Name | Role |
 |---|---|
-| Ayesha | Backend (database, APIs, alerts, deployment) |
+| 1 | Backend (database, APIs, alerts, deployment) |
 | _Member 2_ | AI and voice (assistant, image description, text-to-speech, sound detection) |
 | _Member 3_ | Frontend and education (voice-first UI, learning centre, demo) |
 
