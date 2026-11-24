@@ -10,6 +10,7 @@ export const mockUser = {
 
 export const mockContacts = [
   { id: 1, name: "Ammi", phone: "+923009876543", relation: "mother", priority: 1 },
+  { id: 2, name: "Abbu", phone: "+923001112233", relation: "father", priority: 2 },
 ];
 
 export const mockHospitals = {
