@@ -1,5 +1,7 @@
 import os
 
+from httpcore import URL
+
 from flask import Flask, jsonify, send_from_directory 
 from flask_cors import CORS
 
@@ -8,6 +10,7 @@ from routes.health import health_bp
 from routes.users import users_bp
 from routes.contacts import contacts_bp
 from routes.hospitals import hospitals_bp
+from routes.alerts import alerts_bp
 
 
 def create_app():
@@ -19,6 +22,7 @@ def create_app():
     app.register_blueprint(users_bp, url_prefix="/api/v1")
     app.register_blueprint(contacts_bp, url_prefix="/api/v1")
     app.register_blueprint(hospitals_bp, url_prefix="/api/v1")
+    app.register_blueprint(alerts_bp, url_prefix="/api/v1")
     # Every error uses the shape from the API contract
     @app.errorhandler(404)
     def not_found(e):
