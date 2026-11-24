@@ -5,10 +5,11 @@ export default function BigButton({
   icon,
   disabled = false,
   ariaLabel,
+  type = "button", // form submit ke liye "submit"
 }) {
   return (
     <button
-      type="button"
+      type={type}
       className={`big-button big-button--${variant}`}
       onClick={onClick}
       disabled={disabled}
