@@ -4,6 +4,7 @@ from flask_cors import CORS
 from config import Config
 from routes.health import health_bp
 from routes.users import users_bp
+from routes.contacts import contacts_bp
 
 
 def create_app():
@@ -13,7 +14,7 @@ def create_app():
 
     app.register_blueprint(health_bp, url_prefix="/api/v1")
     app.register_blueprint(users_bp, url_prefix="/api/v1")
-
+    app.register_blueprint(contacts_bp, url_prefix="/api/v1")
     # Every error uses the shape from the API contract
     @app.errorhandler(404)
     def not_found(e):
