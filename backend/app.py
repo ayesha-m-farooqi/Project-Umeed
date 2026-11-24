@@ -1,4 +1,6 @@
-from flask import Flask, jsonify
+import os
+
+from flask import Flask, jsonify, send_from_directory 
 from flask_cors import CORS
 
 from config import Config
@@ -25,6 +27,11 @@ def create_app():
     @app.errorhandler(500)
     def server_error(e):
         return jsonify({"error": {"code": "SERVER_ERROR", "message": "Something went wrong"}}), 500
+
+    os.makedirs(Config.TTS_DIR, exist_ok=True)
+    @app.get("/media/tts/<path:filename>")
+    def serve_tts(filename):
+        return send_from_directory(Config.TTS_DIR, filename)
 
     return app
 

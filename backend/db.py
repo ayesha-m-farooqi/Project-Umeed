@@ -19,3 +19,10 @@ def get_cursor(commit=True):
         raise e
     finally:
         conn.close()
+
+def get_user_language(user_id):
+    """Returns the user's language code (e.g. 'ur'), or None if the user doesn't exist."""
+    with get_cursor(commit=False) as cur:
+        cur.execute("SELECT language FROM users WHERE id = %s", (user_id,))
+        row = cur.fetchone()
+    return row["language"] if row else None
