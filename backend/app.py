@@ -39,6 +39,9 @@ def create_app():
     @app.get("/media/tts/<path:filename>")
     def serve_tts(filename):
         return send_from_directory(Config.TTS_DIR, filename)
+    @app.get("/")
+    def index():
+        return jsonify({"name": "Project Umeed API", "status": "ok", "health": "/api/v1/health"})
 
     return app
 
