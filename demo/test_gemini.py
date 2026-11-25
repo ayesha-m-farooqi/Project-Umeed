@@ -11,7 +11,7 @@ for prompt in [
     "آپ کیسے ہیں؟ مختصر جواب دیں۔",
 ]:
     r = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
+        MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
         contents=prompt,
     )
     print(r.text, "\n---")
