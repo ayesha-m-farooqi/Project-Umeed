@@ -10,11 +10,10 @@ from google.genai import errors, types
 load_dotenv()
 
 log = logging.getLogger(__name__)
+
 PRIMARY_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 BACKUP_MODELS = [
-    "gemini-3.5-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-2.0-flash",
+    "gemini-3.8-flash",
 ]
 
 LANG_NAMES = {
@@ -31,17 +30,24 @@ FALLBACK = {
 
 SYSTEM_PROMPT = """You are Umeed, a calm, kind voice assistant for people with disabilities in Pakistan and Sri Lanka. Your answers are read aloud.
 - Answer in 1 to 3 short, simple sentences.
-- Reply in the user's language: {language}.
-- Plain text only: no markdown, lists, emojis or symbols.
+- Reply strictly in {language} using plain spoken text only.
+- Do not include markdown, bullet points, emojis, parentheses, notes, or translations.
 - If the user may be in danger or hurt, tell them to press the SOS button or say "help".
 - Do not diagnose illness or give medicine doses. Suggest contacting family or a doctor, though reading visible label text on packaging is helpful.
 - If you are unsure, say so briefly.
 - The current time in Pakistan is {now}."""
 
+IMAGE_SYSTEM_PROMPT = (
+    "You are Umeed, describing images aloud for a blind or low-vision user. "
+    "Reply strictly in {language} using plain spoken text only. "
+    "Never include parenthetical notes, formatting instructions, transliteration notes, markdown, or numbered labels."
+)
+
 IMAGE_PROMPT = (
-    "Describe this image for a blind person in {language}. Most important thing first. "
-    "Mention people, any text you can read, and obstacles. Max 4 short sentences. "
-    "Plain text only, no markdown."
+    "Describe this image for a blind person in {language}. "
+    "Put the most important thing first. "
+    "Mention people, any readable text, and obstacles. "
+    "Use at most 3 short sentences in plain text only."
 )
 
 _client = None
@@ -50,12 +56,15 @@ _client = None
 def _get_client() -> genai.Client:
     global _client
     if _client is None:
-        _client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set")
+        _client = genai.Client(api_key=api_key)
     return _client
 
 
 def _clean(text: str) -> str:
-    """Remove markdown symbols that would be read aloud awkwardly."""
+    """Remove markdown symbols and extra whitespace that would be read aloud awkwardly."""
     cleaned = re.sub(r"[*#`_>~]", "", text or "")
     return re.sub(r"\s+", " ", cleaned).strip()
 
@@ -73,10 +82,22 @@ def _now_pk() -> str:
 
 
 def _models_to_try() -> list[str]:
-    return [PRIMARY_MODEL] + [m for m in BACKUP_MODELS if m != PRIMARY_MODEL]
+    ordered = [PRIMARY_MODEL] + [m for m in BACKUP_MODELS if m != PRIMARY_MODEL]
+    seen = set()
+    unique = []
+    for m in ordered:
+        if m and m not in seen:
+            seen.add(m)
+            unique.append(m)
+    return unique
 
 
-def _generate_with_fallback(contents, config: types.GenerateContentConfig, label: str, language: str) -> tuple[str, bool]:
+def _generate_with_fallback(
+    contents,
+    config: types.GenerateContentConfig,
+    label: str,
+    language: str,
+) -> tuple[str, bool]:
     last_exc = None
     for model_name in _models_to_try():
         try:
@@ -112,7 +133,7 @@ def chat(message: str, language: str = "en") -> tuple[str, bool]:
             language=lang_name,
             now=_now_pk(),
         ),
-        max_output_tokens=500,
+        max_output_tokens=400,
     )
     return _generate_with_fallback(message, config, "chat", language)
 
@@ -127,10 +148,14 @@ def describe_image(
     lang_name = LANG_NAMES.get(language, "English")
     prompt = IMAGE_PROMPT.format(language=lang_name)
     if question:
-        prompt += f" The user also asks: {question}"
+        prompt = f"{prompt} The user also asks: {question}"
+
     contents = [
         types.Part.from_bytes(data=image_bytes, mime_type=mime),
         prompt,
     ]
-    config = types.GenerateContentConfig(max_output_tokens=600)
+    config = types.GenerateContentConfig(
+        system_instruction=IMAGE_SYSTEM_PROMPT.format(language=lang_name),
+        max_output_tokens=400,
+    )
     return _generate_with_fallback(contents, config, "image description", language)

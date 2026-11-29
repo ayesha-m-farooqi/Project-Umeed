@@ -1,8 +1,7 @@
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
 
 // Jab tak backend ready na ho, mocks chalte hain. Real API ke liye VITE_USE_MOCKS=false.
-export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== "false";
-
+export const USE_MOCKS = false;
 export function getUserId() {
   return localStorage.getItem("umeed_user_id");
 }
