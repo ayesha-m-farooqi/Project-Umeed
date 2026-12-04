@@ -1,0 +1,106 @@
+.trytest-screen {
+  min-height: 100vh;
+  background: #070d19;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  box-sizing: border-box;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.trytest-card {
+  width: 100%;
+  max-width: 38rem;
+  background: #0f182b;
+  border: 2px solid #223559;
+  border-radius: 1.25rem;
+  padding: 1.75rem;
+}
+
+.trytest-badge {
+  display: inline-block;
+  background: #13294b;
+  color: #38bdf8;
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  margin-bottom: 0.75rem;
+}
+
+.trytest-card h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.85rem;
+}
+
+.trytest-sub {
+  margin: 0 0 1.25rem;
+  color: #94a3b8;
+  line-height: 1.5;
+}
+
+.trytest-status {
+  background: #091120;
+  border: 1px solid #1e3154;
+  border-radius: 0.85rem;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.trytest-status.listening {
+  border-color: #34d399;
+  color: #34d399;
+}
+
+.trytest-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: #08101e;
+  color: #f8fafc;
+  border: 2px solid #283e69;
+  border-radius: 0.85rem;
+  padding: 0.85rem 1rem;
+  font-size: 1.05rem;
+  resize: vertical;
+  margin-bottom: 1rem;
+}
+
+.trytest-buttons {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.mic-retry-btn {
+  flex: 1;
+  background: #162642;
+  color: #38bdf8;
+  border: 2px solid #38bdf8;
+  border-radius: 0.85rem;
+  padding: 0.85rem 1.1rem;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.continue-btn {
+  flex: 1;
+  background: #38bdf8;
+  color: #061321;
+  border: none;
+  border-radius: 0.85rem;
+  padding: 0.85rem 1.1rem;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.continue-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

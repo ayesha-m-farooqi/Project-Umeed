@@ -1,44 +1,44 @@
 import { useState } from "react";
-import EntryPage from "./pages/EntryPage";
+import EntryPageTryTest from "./pages/EntryPageTryTest";
 import OnboardingPage from "./pages/OnboardingPage";
+import AccessibilityHub from "./pages/AccessibilityHub";
 
 export default function App() {
-  const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
-
-  if (!session) {
-    return <EntryPage onSelectMode={(choice) => setSession(choice)} />;
-  }
+  const [showRegister, setShowRegister] = useState(false);
 
   if (!profile) {
     return (
+      <EntryPageTryTest
+        onComplete={(detectedProfile) => {
+          setProfile(detectedProfile);
+          setShowRegister(false);
+        }}
+      />
+    );
+  }
+
+  if (showRegister) {
+    return (
       <OnboardingPage
-        session={session}
-        onBack={() => setSession(null)}
-        onComplete={(completedProfile) => setProfile(completedProfile)}
+        session={{ mode: profile.mode, language: profile.language }}
+        onBack={() => setShowRegister(false)}
+        onComplete={(savedProfile) => {
+          setProfile(savedProfile);
+          setShowRegister(false);
+        }}
       />
     );
   }
 
   return (
-    <div style={{ padding: "2rem", color: "#fff", background: "#0b111e", minHeight: "100vh" }}>
-      <h2>Welcome, {profile.user.name}</h2>
-      <p>
-        Mode: <strong>{profile.mode}</strong> | Language: <strong>{profile.language}</strong>
-      </p>
-      {profile.emergencyContact && (
-        <p>
-          Emergency Contact: <strong>{profile.emergencyContact.name}</strong> ({profile.emergencyContact.phone})
-        </p>
-      )}
-      <button
-        onClick={() => {
-          setProfile(null);
-          setSession(null);
-        }}
-      >
-        Start Over
-      </button>
-    </div>
+    <AccessibilityHub
+      profile={profile}
+      onOpenRegister={() => setShowRegister(true)}
+      onReset={() => {
+        setProfile(null);
+        setShowRegister(false);
+      }}
+    />
   );
 }

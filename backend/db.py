@@ -5,10 +5,17 @@ import psycopg2.extras
 
 from config import Config
 
+# print(Config.DATABASE_URL)
 @contextmanager
 def get_cursor(commit=True):
     """Yeilds a dict cursor. COmmits on success, rolls back on error"""
-    conn = psycopg2.connect(Config.DATABASE_URL)
+    conn = psycopg2.connect(
+    host="localhost",
+    port="5432",
+    database="umeed",
+    user="postgres",
+    password="##post##"
+)
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cursor:
             yield cursor

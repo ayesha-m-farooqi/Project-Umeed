@@ -1,15 +1,101 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { speakPrompt, startVoiceListener, stopSpeaking } from "../services/speech";
-import { addEmergencyContact, registerUser } from "../services/umeedApi";
+import {
+  addEmergencyContact,
+  extractOnboardingFromSpeech,
+  registerUser,
+} from "../services/umeedApi";
 import "./OnboardingPage.css";
 
+// Matches schema.sql: ('visual','hearing','speech','mobility','other')
 const DISABILITY_OPTIONS = [
-  { id: "blind", en: "Blind / Low Vision", ur: "نابینا / کم بصارت" },
-  { id: "deaf", en: "Deaf / Hard of Hearing", ur: "سماعت سے محروم" },
-  { id: "mobility", en: "Mobility Support", ur: "نقل و حرکت میں مدد" },
+  { id: "visual", en: "Blind / Visual Support", ur: "نابینا / بصارت میں مدد" },
+  { id: "hearing", en: "Deaf / Hearing Support", ur: "سماعت میں مدد" },
 ];
 
 const STEPS = ["name", "phone", "disability", "contact", "review"];
+
+const WORD_TO_DIGIT = {
+  zero: "0", oh: "0", o: "0",
+  one: "1", won: "1",
+  two: "2", to: "2", too: "2",
+  three: "3", tree: "3",
+  four: "4", for: "4",
+  five: "5",
+  six: "6",
+  seven: "7",
+  eight: "8", ate: "8",
+  nine: "9",
+};
+
+function extractPhoneFromSpeech(text) {
+  let normalized = (text || "").toLowerCase();
+  Object.entries(WORD_TO_DIGIT).forEach(([word, digit]) => {
+    normalized = normalized.replace(new RegExp(`\\b${word}\\b`, "g"), digit);
+  });
+  const digits = normalized.replace(/[^\d+]/g, "");
+  return digits.length >= 3 ? digits : "";
+}
+
+function localSmartExtract(transcript) {
+  const clean = (transcript || "").trim();
+  const lower = clean.toLowerCase();
+
+  const disabilities = [];
+  if (
+    lower.includes("blind") ||
+    lower.includes("visual") ||
+    lower.includes("vision") ||
+    clean.includes("نابینا")
+  ) {
+    disabilities.push("visual");
+  }
+  if (
+    lower.includes("deaf") ||
+    lower.includes("hearing") ||
+    lower.includes("ear") ||
+    clean.includes("سماعت")
+  ) {
+    disabilities.push("hearing");
+  }
+  if (lower.includes("both") || clean.includes("دونوں")) {
+    disabilities.push("visual", "hearing");
+  }
+
+  const phone = extractPhoneFromSpeech(clean);
+
+  // Try matching "my name is X" or first capitalized/spoken words before numbers/keywords
+  let name = null;
+  const nameMatch = clean.match(/(?:my name is|i am|name is)\s+([a-zA-Z\u0600-\u06FF\s]{2,30}?)(?=,|\bnumber\b|\bphone\b|\bblind\b|\bdeaf\b|\bvisual\b|\bhearing\b|\bcontact\b|\d|$)/i);
+  if (nameMatch) {
+    name = nameMatch[1].trim();
+  } else {
+    const firstChunk = clean
+      .split(/,|\bnumber\b|\bphone\b|\bblind\b|\bdeaf\b|\bvisual\b|\bhearing\b|\d/i)[0]
+      .trim();
+    if (firstChunk && firstChunk.length >= 2 && firstChunk.length <= 35) {
+      name = firstChunk;
+    }
+  }
+
+  let contact_name = null;
+  let contact_phone = null;
+  const contactMatch = clean.match(/(?:emergency\s*)?contact\s+([a-zA-Z\u0600-\u06FF\s]{2,25}?)(?:\s+([\d\s+a-zA-Z]+))?$/i);
+  if (contactMatch) {
+    contact_name = (contactMatch[1] || "").trim() || null;
+    if (contactMatch[2]) {
+      contact_phone = extractPhoneFromSpeech(contactMatch[2]) || null;
+    }
+  }
+
+  return {
+    name,
+    phone: phone || null,
+    disabilities: Array.from(new Set(disabilities)),
+    contact_name,
+    contact_phone,
+  };
+}
 
 export default function OnboardingPage({ session, onBack, onComplete }) {
   const isVoiceMode = session.mode === "voice";
@@ -19,7 +105,7 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [selectedDisabilities, setSelectedDisabilities] = useState([
-    isVoiceMode ? "blind" : "deaf",
+    isVoiceMode ? "visual" : "hearing",
   ]);
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
@@ -27,12 +113,14 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
 
   const [statusText, setStatusText] = useState("");
   const [isListening, setIsListening] = useState(false);
+  const [extractMode, setExtractMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
   const recognitionRef = useRef(null);
   const aliveRef = useRef(true);
-  const ackPrefixRef = useRef(""); // Holds spoken confirmation like "Got it, Ayesha. "
+  const ackPrefixRef = useRef("");
+  const lastSpokenRef = useRef("");
   const currentStep = STEPS[stepIndex];
 
   const getStepPrompt = useCallback(
@@ -40,15 +128,15 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
       if (isUrdu) {
         switch (step) {
           case "name":
-            return "رجسٹریشن صفحہ کھل گیا ہے۔ براہ کرم اپنا پورا نام بتائیں۔";
+            return "رجسٹریشن صفحہ کھل گیا ہے۔ اپنا نام بتائیں، یا ایک ساتھ ساری تفصیل بولنے کے لیے مکمل بولیں کہیں۔";
           case "phone":
             return "اب اپنا فون نمبر بتائیں۔";
           case "disability":
-            return "آپ کو کس مدد کی ضرورت ہے؟ نابینا، سماعت، یا دونوں کہیں۔";
+            return "بصارت میں مدد، سماعت میں مدد، یا دونوں کہیں۔";
           case "contact":
-            return "ایمرجنسی رابطے کے لیے کسی قریبی فرد کا نام اور فون نمبر بتائیں۔";
+            return "ایمرجنسی رابطے کا نام اور فون نمبر بتائیں۔";
           case "review":
-            return "آپ کی معلومات مکمل ہو گئی ہیں۔ محفوظ کرنے کے لیے ہاں یا کنفرم کہیں۔";
+            return "محفوظ کرنے کے لیے ہاں یا کنفرم کہیں۔";
           default:
             return "";
         }
@@ -56,15 +144,15 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
 
       switch (step) {
         case "name":
-          return "Registration page is open. Please say your full name.";
+          return "Registration page is open. Say your name, or say 'speak all' to tell everything at once.";
         case "phone":
           return "Now say your phone number.";
         case "disability":
-          return "Do you need blind support, deaf support, or both? Say blind, deaf, or both.";
+          return "Say blind or visual, deaf or hearing, or both.";
         case "contact":
           return "Say your emergency contact's name and phone number.";
         case "review":
-          return "All details are ready. Say confirm or yes to save and continue.";
+          return "Say confirm or yes to save and continue.";
         default:
           return "";
       }
@@ -72,44 +160,99 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
     [isUrdu]
   );
 
-  const submitProfile = useCallback(
-    async (overrideValues = {}) => {
-      const finalName = (overrideValues.name ?? name).trim();
-      const finalPhone = (overrideValues.phone ?? phone).trim();
-      const finalContactName = (overrideValues.contactName ?? contactName).trim();
-      const finalContactPhone = (overrideValues.contactPhone ?? contactPhone).trim();
+  const isEchoOfAssistant = useCallback((transcript) => {
+    const spoken = (lastSpokenRef.current || "").toLowerCase().trim();
+    const heard = (transcript || "").toLowerCase().trim();
+    if (!spoken || !heard) return false;
+    if (spoken.includes(heard) || heard.includes(spoken)) return true;
 
-      if (!finalName || !finalPhone) {
-        setErrorMsg("Please provide both your name and phone number.");
-        setStepIndex(0);
-        return;
+    const spokenWords = new Set(spoken.split(/\s+/).filter((w) => w.length > 2));
+    const heardWords = heard.split(/\s+/).filter((w) => w.length > 2);
+    if (heardWords.length === 0) return false;
+
+    const overlap = heardWords.filter((w) => spokenWords.has(w)).length;
+    return overlap / heardWords.length >= 0.65;
+  }, []);
+
+  const handleSmartExtract = useCallback(
+    async (transcript) => {
+      let extracted = null;
+      try {
+        extracted = await extractOnboardingFromSpeech({
+          transcript,
+          language: session.language,
+        });
+      } catch {
+        // Fallback locally if backend route isn't added yet or returns 404/error
+        extracted = localSmartExtract(transcript);
       }
 
-      setSubmitting(true);
-      stopSpeaking();
-      recognitionRef.current?.abort();
-
-      if (isVoiceMode) {
-        await speakPrompt(
-          isUrdu ? "آپ کا پروفائل محفوظ کیا جا رہا ہے۔" : "Saving your profile now.",
-          session.language
-        );
+      if (extracted?.name) setName(extracted.name);
+      if (extracted?.phone) setPhone(extracted.phone);
+      if (Array.isArray(extracted?.disabilities) && extracted.disabilities.length > 0) {
+        const valid = extracted.disabilities.filter((d) => d === "visual" || d === "hearing");
+        if (valid.length > 0) setSelectedDisabilities(valid);
       }
+      if (extracted?.contact_name) setContactName(extracted.contact_name);
+      if (extracted?.contact_phone) setContactPhone(extracted.contact_phone);
 
-      const disabilitiesPayload = selectedDisabilities.map((type) => ({
-        type,
-        notes: `Set during ${session.mode} onboarding`,
-      }));
+      setExtractMode(false);
+      setStepIndex(4);
+      ackPrefixRef.current = isUrdu
+        ? "میں نے آپ کی تفصیلات بھر دی ہیں۔ محفوظ کرنے کے لیے ہاں کہیں۔ "
+        : "I filled in your details. Say yes or confirm to save. ";
+    },
+    [isUrdu, session.language]
+  );
 
-      const userResult = await registerUser({
-        name: finalName,
-        phone: finalPhone,
-        language: session.language,
-        disabilities: disabilitiesPayload,
-      });
+  const submitProfile = useCallback(async () => {
+    const finalName = name.trim();
+    const finalPhone = phone.trim();
+    const finalContactName = contactName.trim();
+    const finalContactPhone = contactPhone.trim();
 
-      let savedContact = null;
-      if (finalContactName && finalContactPhone) {
+    if (!finalName || !finalPhone) {
+      setErrorMsg("Please provide both your name and phone number.");
+      setStepIndex(0);
+      return;
+    }
+
+    setErrorMsg("");
+    setSubmitting(true);
+    stopSpeaking();
+    if (recognitionRef.current) {
+      recognitionRef.current.onend = null;
+      recognitionRef.current.abort();
+    }
+
+    if (isVoiceMode) {
+      await speakPrompt(
+        isUrdu ? "آپ کا پروفائل محفوظ کیا جا رہا ہے۔" : "Saving your profile now.",
+        session.language
+      );
+    }
+
+    const disabilitiesPayload = selectedDisabilities.map((type) => ({
+      type,
+      notes: `Set during ${session.mode} onboarding`,
+    }));
+
+    const userResult = await registerUser({
+      name: finalName,
+      phone: finalPhone,
+      language: session.language,
+      disabilities: disabilitiesPayload,
+    });
+
+    if (userResult.validationError) {
+      setSubmitting(false);
+      setErrorMsg(`Backend rejected registration: ${userResult.validationError}`);
+      return;
+    }
+
+    let savedContact = null;
+    if (finalContactName && finalContactPhone) {
+      if (userResult.savedToBackend) {
         const contactResult = await addEmergencyContact(userResult.user.id, {
           name: finalContactName,
           phone: finalContactPhone,
@@ -117,34 +260,50 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
           priority: 1,
         });
         savedContact = contactResult.contact;
+      } else {
+        savedContact = {
+          id: Date.now(),
+          name: finalContactName,
+          phone: finalContactPhone,
+          relation: contactRelation.trim() || "Family",
+          priority: 1,
+        };
       }
+    }
 
-      setSubmitting(false);
-      onComplete({
-        ...session,
-        user: userResult.user,
-        emergencyContact: savedContact,
-        backendSynced: userResult.savedToBackend,
-      });
-    },
-    [
-      contactName,
-      contactPhone,
-      contactRelation,
-      isUrdu,
-      isVoiceMode,
-      name,
-      onComplete,
-      phone,
-      selectedDisabilities,
-      session,
-    ]
-  );
+    setSubmitting(false);
+    onComplete({
+      ...session,
+      user: userResult.user,
+      emergencyContact: savedContact,
+      backendSynced: userResult.savedToBackend,
+    });
+  }, [
+    contactName,
+    contactPhone,
+    contactRelation,
+    isUrdu,
+    isVoiceMode,
+    name,
+    onComplete,
+    phone,
+    selectedDisabilities,
+    session,
+  ]);
 
   const parseVoiceForStep = useCallback(
     (step, rawTranscript) => {
       const clean = rawTranscript.trim();
       const lower = clean.toLowerCase();
+
+      if (
+        lower.includes("speak all") ||
+        lower.includes("fill all") ||
+        lower.includes("everything") ||
+        clean.includes("مکمل")
+      ) {
+        return { startAllAtOnce: true };
+      }
 
       if (lower.includes("repeat") || clean.includes("دوبارہ")) {
         return { repeat: true };
@@ -157,33 +316,47 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
           ackPrefixRef.current = isUrdu ? `ٹھیک ہے ${extracted}۔ ` : `Got it, ${extracted}. `;
           return { advance: true };
         }
-        return { retrySpeech: isUrdu ? "نام سمجھ نہیں آیا، دوبارہ کہیں۔" : "I didn't catch your name. Please say it again." };
+        return {
+          retrySpeech: isUrdu
+            ? "نام سمجھ نہیں آیا، دوبارہ کہیں۔"
+            : "I didn't catch your name. Please say it again.",
+        };
       }
 
       if (step === "phone") {
-        const digits = clean.replace(/[^\d+]/g, "");
-        if (digits.length >= 5) {
+        const digits = extractPhoneFromSpeech(clean);
+        if (digits) {
           setPhone(digits);
-          ackPrefixRef.current = isUrdu ? "نمبر محفوظ ہو گیا۔ " : "Number noted. ";
+          ackPrefixRef.current = isUrdu ? "نمبر نوٹ کر لیا ہے۔ " : "Number noted. ";
           return { advance: true };
         }
         return {
           retrySpeech: isUrdu
-            ? "فون نمبر واضح نہیں تھا، دوبارہ نمبر بولیں۔"
-            : "Please say your phone number clearly with digits.",
+            ? "فون نمبر سمجھ نہیں آیا، دوبارہ نمبر بولیں۔"
+            : "I didn't catch the number. Say it again or type it in the box.",
         };
       }
 
       if (step === "disability") {
         const next = [];
-        if (lower.includes("blind") || lower.includes("vision") || clean.includes("نابینا")) {
-          next.push("blind");
+        if (
+          lower.includes("blind") ||
+          lower.includes("visual") ||
+          lower.includes("vision") ||
+          clean.includes("نابینا")
+        ) {
+          next.push("visual");
         }
-        if (lower.includes("deaf") || lower.includes("ear") || clean.includes("سماعت")) {
-          next.push("deaf");
+        if (
+          lower.includes("deaf") ||
+          lower.includes("hearing") ||
+          lower.includes("ear") ||
+          clean.includes("سماعت")
+        ) {
+          next.push("hearing");
         }
         if (lower.includes("both") || clean.includes("دونوں")) {
-          next.push("blind", "deaf");
+          next.push("visual", "hearing");
         }
         if (next.length > 0) {
           setSelectedDisabilities(Array.from(new Set(next)));
@@ -192,24 +365,24 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
         }
         return {
           retrySpeech: isUrdu
-            ? "نابینا، سماعت، یا دونوں کہیں۔"
-            : "Please say blind, deaf, or both.",
+            ? "بصارت، سماعت، یا دونوں کہیں۔"
+            : "Please say visual, hearing, or both.",
         };
       }
 
       if (step === "contact") {
-        const digits = clean.replace(/[^\d+]/g, "");
+        const digits = extractPhoneFromSpeech(clean);
         const wordsOnly = clean
           .replace(/[\d+\-()]/g, " ")
-          .replace(/\b(number|phone|is|and|contact|emergency|my|the)\b/gi, " ")
+          .replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|number|phone|is|and|contact|emergency|my|the)\b/gi, " ")
           .replace(/\s+/g, " ")
           .trim();
 
         const updatedName = wordsOnly || contactName;
-        const updatedPhone = digits.length >= 5 ? digits : contactPhone;
+        const updatedPhone = digits || contactPhone;
 
         if (wordsOnly) setContactName(wordsOnly);
-        if (digits.length >= 5) setContactPhone(digits);
+        if (digits) setContactPhone(digits);
 
         if (updatedName && updatedPhone) {
           ackPrefixRef.current = isUrdu
@@ -262,25 +435,29 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
     [contactName, contactPhone, isUrdu]
   );
 
-  // Continuously speaks the prompt and keeps listening until the step is answered
   const runContinuousVoiceLoop = useCallback(
     async (customSpokenText = null) => {
-      if (!isVoiceMode || !aliveRef.current) return;
+      if (!isVoiceMode || !aliveRef.current || submitting) return;
 
-      recognitionRef.current?.abort();
+      if (recognitionRef.current) {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.abort();
+      }
       setIsListening(false);
 
       const prefix = ackPrefixRef.current;
       ackPrefixRef.current = "";
       const spokenMessage = customSpokenText || `${prefix}${getStepPrompt(currentStep)}`;
+      lastSpokenRef.current = spokenMessage;
 
       setStatusText(spokenMessage);
       await speakPrompt(spokenMessage, session.language);
 
-      if (!aliveRef.current) return;
+      await new Promise((r) => setTimeout(r, 750));
+      if (!aliveRef.current || submitting) return;
 
       const listenContinuously = () => {
-        if (!aliveRef.current) return;
+        if (!aliveRef.current || submitting) return;
         setIsListening(true);
 
         const rec = startVoiceListener({
@@ -292,7 +469,29 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
             if (!aliveRef.current) return;
             setIsListening(false);
 
+            if (isEchoOfAssistant(transcript)) {
+              setTimeout(() => {
+                if (aliveRef.current) listenContinuously();
+              }, 350);
+              return;
+            }
+
+            if (extractMode) {
+              await handleSmartExtract(transcript);
+              runContinuousVoiceLoop();
+              return;
+            }
+
             const outcome = parseVoiceForStep(currentStep, transcript);
+            if (outcome.startAllAtOnce) {
+              setExtractMode(true);
+              runContinuousVoiceLoop(
+                isUrdu
+                  ? "اب اپنا نام، نمبر، ضرورت اور ایمرجنسی رابطہ ایک ساتھ بولیں۔"
+                  : "Go ahead—say your name, phone number, need, and emergency contact all together."
+              );
+              return;
+            }
             if (outcome.repeat) {
               runContinuousVoiceLoop();
               return;
@@ -311,13 +510,12 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
           },
         });
 
-        // If browser speech recognition stops due to brief silence, restart listening automatically
         if (rec) {
           rec.onend = () => {
             if (aliveRef.current && !submitting) {
               setTimeout(() => {
                 if (aliveRef.current) listenContinuously();
-              }, 350);
+              }, 400);
             }
           };
         }
@@ -327,7 +525,19 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
 
       listenContinuously();
     },
-    [currentStep, getStepPrompt, isVoiceMode, parseVoiceForStep, session.language, submitting, submitProfile]
+    [
+      currentStep,
+      extractMode,
+      getStepPrompt,
+      handleSmartExtract,
+      isEchoOfAssistant,
+      isUrdu,
+      isVoiceMode,
+      parseVoiceForStep,
+      session.language,
+      submitting,
+      submitProfile,
+    ]
   );
 
   useEffect(() => {
@@ -375,17 +585,40 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
 
         <div className="assistant-banner" role="status" aria-live="polite">
           <p>{statusText}</p>
-          {isVoiceMode && (
-            <span className={`mic-btn ${isListening ? "active" : ""}`}>
-              {isListening
-                ? isUrdu
-                  ? "سن رہا ہے..."
-                  : "Always Listening..."
-                : isUrdu
-                ? "بول رہا ہے..."
-                : "Speaking..."}
-            </span>
-          )}
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => {
+                setExtractMode(true);
+                if (isVoiceMode) {
+                  runContinuousVoiceLoop(
+                    isUrdu
+                      ? "اپنا نام، فون نمبر، ضرورت اور ایمرجنسی رابطہ ایک ساتھ بولیں۔"
+                      : "Say your name, phone number, need, and emergency contact all at once."
+                  );
+                } else {
+                  setStatusText(
+                    "Type or speak everything at once: e.g. 'Ayesha, 03001234567, visual, contact Ammi 03219876543'"
+                  );
+                }
+              }}
+            >
+              {isUrdu ? "سب ایک ساتھ بولیں" : "Speak All at Once"}
+            </button>
+
+            {isVoiceMode && (
+              <span className={`mic-btn ${isListening ? "active" : ""}`}>
+                {isListening
+                  ? isUrdu
+                    ? "سن رہا ہے..."
+                    : "Always Listening..."
+                  : isUrdu
+                  ? "بول رہا ہے..."
+                  : "Speaking..."}
+              </span>
+            )}
+          </div>
         </div>
 
         {errorMsg && (
@@ -407,6 +640,7 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
               <input
                 id="umeed-name"
                 type="text"
+                autoComplete="name"
                 placeholder={isUrdu ? "مثلاً علی رضا" : "e.g. Ayesha Khan"}
                 value={name}
                 onFocus={() => setStepIndex(0)}
@@ -420,6 +654,7 @@ export default function OnboardingPage({ session, onBack, onComplete }) {
               <input
                 id="umeed-phone"
                 type="tel"
+                autoComplete="tel"
                 placeholder="+92 300 1234567"
                 value={phone}
                 onFocus={() => setStepIndex(1)}

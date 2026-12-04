@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify, request
 from services import ai, tts
 from services.assistant_db import get_user_language, log_assistant
+from services.ai import _get_client, _models_to_try
 
 bp = Blueprint("assistant", __name__, url_prefix="/api/v1/assistant")
 
@@ -8,6 +9,53 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 JPEG_MAGIC = b"\xff\xd8\xff"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
+@bp.post("/extract-onboarding")
+def extract_onboarding():
+    data = request.get_json(silent=True) or {}
+    transcript = (data.get("transcript") or "").strip()
+    language = (data.get("language") or "en").strip()
+
+    if not transcript:
+        return jsonify({"error": {"code": "BAD_REQUEST", "message": "transcript is required"}}), 400
+
+    prompt = f"""
+Extract user onboarding details from this spoken transcript ({language}):
+"{transcript}"
+
+Return ONLY valid JSON with these keys:
+- "name": string or null
+- "phone": digits/plus phone string or null (convert spoken number words into digits)
+- "disabilities": array containing only "blind" and/or "deaf"
+- "contact_name": string or null
+- "contact_phone": digits/plus phone string or null
+"""
+
+    for model_name in _models_to_try():
+        try:
+            resp = _get_client().models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    max_output_tokens=300,
+                ),
+            )
+            parsed = json.loads(resp.text or "{}")
+            disabilities = [
+                d for d in (parsed.get("disabilities") or [])
+                if d in ("blind", "deaf")
+            ]
+            return jsonify({
+                "name": parsed.get("name"),
+                "phone": parsed.get("phone"),
+                "disabilities": disabilities,
+                "contact_name": parsed.get("contact_name"),
+                "contact_phone": parsed.get("contact_phone"),
+            }), 200
+        except Exception:
+            continue
+
+    return jsonify({"error": {"code": "SERVER_ERROR", "message": "Extraction failed"}}), 500
 
 def err(code: str, message: str, status: int):
     return jsonify({"error": {"code": code, "message": message}}), status

@@ -10,8 +10,8 @@ from routes.courses import courses_bp
 from routes.health import health_bp
 from routes.hospitals import hospitals_bp
 from routes.users import users_bp
+from routes.mode import mode_bp
 from services.tts import MEDIA_DIR
-
 
 def create_app():
     app = Flask(__name__)
@@ -24,6 +24,7 @@ def create_app():
     app.register_blueprint(hospitals_bp, url_prefix="/api/v1")
     app.register_blueprint(alerts_bp, url_prefix="/api/v1")
     app.register_blueprint(courses_bp, url_prefix="/api/v1")
+    app.register_blueprint(mode_bp, url_prefix="/api/v1")
     app.register_blueprint(assistant_bp)
 
     os.makedirs(MEDIA_DIR, exist_ok=True)

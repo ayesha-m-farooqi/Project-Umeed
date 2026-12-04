@@ -128,9 +128,9 @@ def update_user(user_id):
 
         if fields:
             cur.execute(
-                f"UPDATE users SET {', '.join(fields)} WHERE id = %s",
-                values + [user_id],
-            )
+    f"UPDATE users SET {', '.join(fields)} WHERE id = %s",
+    tuple(values + [user_id]),
+)
         if "disabilities" in data:
             # PATCH replaces the whole disabilities list
             cur.execute("DELETE FROM disabilities WHERE user_id = %s", (user_id,))

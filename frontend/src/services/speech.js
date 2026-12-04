@@ -1,7 +1,10 @@
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:8000/api/v1";
+const API_BASE = process.env.REACT_APP_API_URL || "/api/v1";
+const BACKEND_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, "");
+
 let currentAudio = null;
 
 export function stopSpeaking() {
+  window.__umeedSpeaking = false;
   if (currentAudio) {
     currentAudio.pause();
     currentAudio = null;
@@ -13,8 +16,14 @@ export function stopSpeaking() {
 
 export async function speakPrompt(text, language = "en") {
   stopSpeaking();
+  window.__umeedSpeaking = true;
 
-  // 1. Try your Flask backend TTS (/api/v1/assistant/speak)
+  const finish = (resolve) => {
+    window.__umeedSpeaking = false;
+    resolve();
+  };
+
+  // 1. Try Flask backend TTS (/api/v1/assistant/speak)
   try {
     const res = await fetch(`${API_BASE}/assistant/speak`, {
       method: "POST",
@@ -25,12 +34,30 @@ export async function speakPrompt(text, language = "en") {
     if (res.ok) {
       const data = await res.json();
       if (data.audio_url) {
+        const normalizedPath = data.audio_url.startsWith("/")
+          ? data.audio_url
+          : `/${data.audio_url}`;
+        const audioSrc = data.audio_url.startsWith("http")
+          ? data.audio_url
+          : `${BACKEND_ORIGIN}${normalizedPath}`;
+
         return await new Promise((resolve) => {
-          const audio = new Audio(`${BACKEND_ORIGIN}${data.audio_url}`);
+          const audio = new Audio(audioSrc);
           currentAudio = audio;
-          audio.onended = () => resolve();
-          audio.onerror = () => resolve();
-          audio.play().catch(() => resolve());
+          const safetyTimer = setTimeout(() => finish(resolve), 10000);
+
+          audio.onended = () => {
+            clearTimeout(safetyTimer);
+            finish(resolve);
+          };
+          audio.onerror = () => {
+            clearTimeout(safetyTimer);
+            finish(resolve);
+          };
+          audio.play().catch(() => {
+            clearTimeout(safetyTimer);
+            finish(resolve);
+          });
         });
       }
     }
@@ -44,11 +71,21 @@ export async function speakPrompt(text, language = "en") {
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = language === "ur" ? "ur-PK" : "en-US";
       utterance.rate = 0.95;
-      utterance.onend = () => resolve();
-      utterance.onerror = () => resolve();
+      const safetyTimer = setTimeout(() => finish(resolve), 10000);
+
+      utterance.onend = () => {
+        clearTimeout(safetyTimer);
+        finish(resolve);
+      };
+      utterance.onerror = () => {
+        clearTimeout(safetyTimer);
+        finish(resolve);
+      };
       window.speechSynthesis.speak(utterance);
     });
   }
+
+  window.__umeedSpeaking = false;
 }
 
 export function startVoiceListener({ language = "en", onResult, onStatus }) {
